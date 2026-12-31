@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Registro de visitas</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 17px/1.4 sans-serif; color: #1d2733; background: #f2f4f6; }
+  header { position: sticky; top: 0; z-index: 1; background: #1f4e5f; color: #fff; padding: 12px 16px; }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  main { max-width: 640px; margin: 0 auto; padding: 12px; }
+  label { display: block; font-size: 14px; margin-top: 6px; }
+  select, textarea, button { width: 100%; font: inherit; padding: 11px; border: 1px solid #9aa7b2; border-radius: 8px; background: #fff; color: #1d2733; }
+  .cartao { background: #fff; border-radius: 10px; border-left: 6px solid #b06a00; padding: 14px; margin-bottom: 12px; overflow-wrap: anywhere; }
+  .cartao.feito { border-color: #2c7a4b; }
+  .cartao.fora { border-color: #7a838b; background: #dfe2e5; }
+  .cartao.evitar { border-color: #b3261e; }
+  .estado { font-size: 14px; font-weight: bold; }
+  .endereco { font-size: 18px; font-weight: bold; }
+  .ultima, .nota { font-size: 15px; margin-top: 6px; }
+  .nota { white-space: pre-wrap; }
+  .visita { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(0, 0, 0, .05); font-size: 15px; }
+  .visita .titulo { font-size: 13px; font-weight: bold; }
+  .visita .linha { display: flex; gap: 8px; margin-top: 4px; }
+  .visita .rotulo { flex: 0 0 84px; color: #4a545c; }
+  .visita .valor { flex: 1; min-width: 0; font-weight: bold; overflow-wrap: anywhere; }
+  .acoes { display: flex; gap: 8px; margin-top: 12px; }
+  .acoes > * { flex: 1; text-align: center; }
+  a.mapa { padding: 11px; border: 1px solid #1f4e5f; border-radius: 8px; color: #1f4e5f; text-decoration: none; }
+  #mymaps { display: block; margin-top: 10px; padding: 10px; border: 1px solid #fff; border-radius: 8px; color: #fff; text-align: center; text-decoration: none; }
+  #mymaps[hidden] { display: none; }
+  button.principal { background: #1f4e5f; color: #fff; border-color: #1f4e5f; }
+  button:disabled { opacity: .5; }
+  form { margin-top: 10px; }
+  input { width: 100%; font: inherit; font-size: 22px; padding: 11px; border: 1px solid #9aa7b2; border-radius: 8px; }
+  #entrada button { margin-top: 12px; }
+  #sair { width: auto; padding: 4px 12px; margin-left: 8px; font-size: 14px; }
+  #aviso { padding: 8px 4px; }
+  .erro { color: #b3261e; font-weight: bold; }
+</style>
+</head>
+<body data-chave="">
+<header>
+  <h1>Registro de visitas</h1>
+  <div id="quem" hidden><span id="nome"></span> <button type="button" id="sair">Sair</button></div>
+  <div id="filtro" hidden>
+    <label for="bairro">Bairro</label>
+    <select id="bairro"><option value="">Todos</option></select>
+  </div>
+  <a id="mymaps" target="_blank" rel="noopener" hidden>Mapa da região</a>
+</header>
+<main>
+  <div id="aviso" role="status"></div>
+  <form id="entrada" class="cartao" hidden>
+    <label for="codigo">Seu código pessoal</label>
+    <input id="codigo" inputmode="numeric" autocomplete="off" maxlength="4" required>
+    <button class="principal" type="submit">Entrar</button>
+  </form>
+  <div id="lista"></div>
+</main>
+<script>
+// Faz o papel do google.script.run: envia o pedido à planilha sem usar a conta Google do celular.
+const google = { script: {} };
+{
+  const SERVIDOR = "https://script.google.com/macros/s/AKfycbxWdE7AFg2lktNmSg8PVpEDkOLowMTjDRv1OpFzPPi38fm8kOXVMZ7u1d1oV4VMyXBC/exec";
+  document.body.dataset.chave = location.hash.slice(1);
+  addEventListener('hashchange', function () { location.reload(); });
+
+  const pedir = async function (corpo) {
+    let resposta;
+    try {
+      // Sem cabeçalho próprio: o Apps Script não responde à consulta prévia (preflight) do navegador.
+      const r = await fetch(SERVIDOR, { method: 'POST', credentials: 'omit', body: JSON.stringify(corpo) });
+      resposta = await r.json();
+    } catch (e) {
+      const falha = new Error(corpo.acao === 'registrar'
+        ? 'Sem resposta. A visita pode ou não ter sido salva: atualize a página e confira antes de repetir.'
+        : 'Verifique a internet e tente de novo.');
+      falha.semResposta = true;
+      throw falha;
+    }
+    if (!resposta.ok) throw new Error(resposta.erro);
+    return resposta.dados;
+  };
+  const chamada = function (ok, falha) {
+    return {
+      withSuccessHandler: function (f) { return chamada(f, falha); },
+      withFailureHandler: function (f) { return chamada(ok, f); },
+      carregar: function (chave, codigo) {
+        pedir({ acao: 'carregar', chave: chave, codigo: codigo }).then(function (dados) {
+          document.querySelector('h1').textContent = dados.regiao;
+          ok(dados);
+        }).catch(falha);
+      },
+      registrar: function (chave, codigo, id, resultado, anotacao) {
+        pedir({ acao: 'registrar', chave: chave, codigo: codigo, id: id, resultado: resultado, anotacao: anotacao }).then(ok).catch(falha);
+      },
+    };
+  };
+  google.script.run = chamada();
+}
+</script>
+<script>
+  const chave = document.body.dataset.chave;
+  const $ = function (id) { return document.getElementById(id); };
+  let dados = null;
+  let codigo = '';
+
+  function el(tag, classe, texto) {
+    const e = document.createElement(tag);
+    if (classe) e.className = classe;
+    if (texto) e.textContent = texto;
+    return e;
+  }
+
+  function avisar(texto, erro) {
+    $('aviso').textContent = texto;
+    $('aviso').className = erro ? 'erro' : '';
+  }
+
+  // Alguns celulares bloqueiam a memória do navegador; nesse caso o código é pedido de novo.
+  function lembrar(valor) { try { localStorage.setItem('codigo', valor); } catch (e) {} }
+  function lembrado() { try { return localStorage.getItem('codigo') || ''; } catch (e) { return ''; } }
+
+  function opcoes(select, valores) {
+    valores.forEach(function (v) { const o = el('option', '', v); o.value = v; select.appendChild(o); });
+  }
+
+  // Primeiro quem falta encontrar no mês (visita mais antiga antes); quem não deve ser visitado fica no fim.
+  function grupo(e) {
+    if (e.resultado === 'Não visitar') return 3;
+    if (e.resultado === 'Não fala português') return 2;
+    return e.encontradoNoMes ? 1 : 0;
+  }
+
+  function desenhar() {
+    const bairro = $('bairro').value;
+    const lista = $('lista');
+    lista.textContent = '';
+    dados.enderecos
+      .filter(function (e) { return !bairro || e.bairro === bairro; })
+      .sort(function (a, b) { return grupo(a) - grupo(b) || a.ordem - b.ordem; })
+      .forEach(function (e) { lista.appendChild(cartao(e)); });
+    if (!lista.children.length) lista.appendChild(el('p', '', 'Nenhum endereço cadastrado aqui.'));
+  }
+
+  function ultimaVisita(e) {
+    const [data, hora] = e.quando.split(' ');
+    const v = el('div', 'visita');
+    v.appendChild(el('div', 'titulo', 'ÚLTIMA VISITA'));
+    [['Data', data], ['Hora', hora], ['Publicador', e.publicador], ['Resultado', e.resultado]].forEach(function (par) {
+      if (!par[1]) return;
+      const linha = el('div', 'linha');
+      linha.append(el('span', 'rotulo', par[0]), el('span', 'valor', par[1]));
+      v.appendChild(linha);
+    });
+    return v;
+  }
+
+  function cartao(e) {
+    const g = grupo(e);
+    const c = el('section', 'cartao' + ['', ' feito', ' fora', ' evitar'][g]);
+    c.appendChild(el('div', 'estado', ['Falta encontrar este mês', 'Já encontrado este mês', 'Não fala português', 'NÃO VISITAR'][g]));
+    c.appendChild(el('div', 'endereco', e.endereco));
+    if (e.apartamento) c.appendChild(el('div', 'endereco', 'Nº ' + e.apartamento));
+    c.appendChild(el('div', '', [e.nome, e.bairro, e.numeroMapa && 'ponto ' + e.numeroMapa + ' no mapa'].filter(Boolean).join(' · ')));
+    if (e.observacao) c.appendChild(el('div', 'nota', 'Observação: ' + e.observacao));
+    c.appendChild(e.quando ? ultimaVisita(e) : el('div', 'ultima', 'Nenhuma visita registrada'));
+    if (e.anotacao) c.appendChild(el('div', 'nota', 'Observações adicionais: ' + e.anotacao));
+
+    const acoes = el('div', 'acoes');
+    const mapa = el('a', 'mapa', 'Abrir mapa');
+    mapa.href = e.link || 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(e.endereco);
+    mapa.target = '_blank';
+    mapa.rel = 'noopener';
+    const abrir = el('button', 'principal', 'Registrar visita');
+    abrir.type = 'button';
+    acoes.append(mapa, abrir);
+    c.appendChild(acoes);
+    abrir.onclick = function () { abrir.disabled = true; c.appendChild(formulario(e, abrir)); };
+    return c;
+  }
+
+  function formulario(e, abrir) {
+    const f = el('form');
+    const rotuloResultado = el('label', '', 'Resultado');
+    const resultado = el('select');
+    resultado.required = true;
+    const vazio = el('option', '', 'Escolha...'); vazio.value = '';
+    resultado.appendChild(vazio);
+    opcoes(resultado, dados.resultados);
+    rotuloResultado.appendChild(resultado);
+
+    const rotuloNota = el('label', '', 'Observações adicionais');
+    const nota = el('textarea');
+    nota.rows = 3; nota.maxLength = 500; nota.value = e.anotacao;
+    nota.placeholder = 'Ex.: melhor à tarde';
+    rotuloNota.appendChild(nota);
+
+    const erro = el('div', 'erro');
+    erro.setAttribute('role', 'alert');
+    const acoes = el('div', 'acoes');
+    const cancelar = el('button', '', 'Cancelar'); cancelar.type = 'button';
+    const salvar = el('button', 'principal', 'Salvar'); salvar.type = 'submit';
+    acoes.append(cancelar, salvar);
+    f.append(rotuloResultado, rotuloNota, erro, acoes);
+
+    cancelar.onclick = function () { f.remove(); abrir.disabled = false; };
+    f.onsubmit = function (evento) {
+      evento.preventDefault();
+      salvar.disabled = cancelar.disabled = true;
+      salvar.textContent = 'Salvando...';
+      erro.textContent = '';
+      google.script.run
+        .withSuccessHandler(function (novo) {
+          dados.enderecos = dados.enderecos.map(function (x) { return x.id === novo.id ? novo : x; });
+          desenhar();
+          avisar('Visita registrada: ' + novo.endereco + (novo.apartamento ? ' Nº ' + novo.apartamento : ''));
+        })
+        .withFailureHandler(function (falha) {
+          salvar.disabled = cancelar.disabled = false;
+          salvar.textContent = 'Salvar';
+          erro.textContent = (falha.semResposta ? '' : 'Não foi salvo. ') + falha.message;
+        })
+        .registrar(chave, codigo, e.id, resultado.value, nota.value);
+    };
+    return f;
+  }
+
+  $('bairro').onchange = desenhar;
+  $('sair').onclick = function () { lembrar(''); pedirCodigo(''); };
+  $('entrada').onsubmit = function (evento) { evento.preventDefault(); entrar($('codigo').value.trim()); };
+
+  function pedirCodigo(mensagem) {
+    dados = null;
+    codigo = '';
+    $('lista').textContent = '';
+    $('quem').hidden = $('filtro').hidden = $('mymaps').hidden = true;
+    $('codigo').value = '';
+    $('entrada').hidden = false;
+    avisar(mensagem, true);
+  }
+
+  function entrar(tentativa) {
+    $('entrada').hidden = true;
+    avisar('Carregando...');
+    google.script.run
+      .withSuccessHandler(function (resposta) {
+        dados = resposta;
+        codigo = tentativa;
+        lembrar(codigo);
+        $('nome').textContent = dados.publicador;
+        $('quem').hidden = false;
+        $('bairro').length = 1;
+        opcoes($('bairro'), dados.bairros);
+        $('filtro').hidden = dados.bairros.length < 2;
+        if (dados.myMaps) $('mymaps').href = dados.myMaps;
+        $('mymaps').hidden = !dados.myMaps;
+        avisar('');
+        desenhar();
+      })
+      .withFailureHandler(function (falha) {
+        if (/Código inválido/.test(falha.message)) lembrar('');
+        pedirCodigo('Não foi possível entrar. ' + falha.message);
+      })
+      .carregar(chave, tentativa);
+  }
+
+  if (lembrado()) entrar(lembrado()); else pedirCodigo('');
+</script>
+</body>
+</html>
