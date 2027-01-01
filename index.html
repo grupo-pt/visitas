@@ -18,6 +18,9 @@
   .cartao.feito { border-color: #2c7a4b; }
   .cartao.fora { border-color: #7a838b; background: #dfe2e5; }
   .cartao.evitar { border-color: #b3261e; }
+  .cartao.correio { border-color: #1c5fa8; }
+  .cartao.recusou { border-color: #7b3fa0; }
+  .cartao.outra { border-color: #00727a; }
   .estado { font-size: 14px; font-weight: bold; }
   .endereco { font-size: 18px; font-weight: bold; }
   .kanji { font-size: 14px; color: #4a545c; }
@@ -39,6 +42,14 @@
   #legenda .feito::before { background: #2c7a4b; }
   #legenda .fora::before { background: #646d75; }
   #legenda .evitar::before { background: #b3261e; }
+  #legenda .correio::before { background: #1c5fa8; }
+  #legenda .recusou::before { background: #7b3fa0; }
+  #legenda .outra::before { background: #00727a; }
+  #legenda.filtros { grid-template-columns: 1fr; justify-content: stretch; }
+  #legenda.filtros li { display: flex; align-items: center; }
+  #legenda.filtros li::before { flex: none; }
+  #legenda button { display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; text-align: left; }
+  #legenda button[aria-pressed=true] { background: var(--cor); color: #fff; border-color: var(--cor); }
   #verMapa { margin-top: 10px; }
   #verMapa[hidden] { display: none; }
   #mapa { position: relative; z-index: 0; height: 42vh; min-height: 260px; margin-bottom: 12px; border-radius: 10px; }
@@ -49,6 +60,9 @@
   .balao.feito span { background: #2c7a4b; } .balao.feito span::after { border-top-color: #2c7a4b; }
   .balao.fora span { background: #646d75; } .balao.fora span::after { border-top-color: #646d75; }
   .balao.evitar span { background: #b3261e; } .balao.evitar span::after { border-top-color: #b3261e; }
+  .balao.correio span { background: #1c5fa8; } .balao.correio span::after { border-top-color: #1c5fa8; }
+  .balao.recusou span { background: #7b3fa0; } .balao.recusou span::after { border-top-color: #7b3fa0; }
+  .balao.outra span { background: #00727a; } .balao.outra span::after { border-top-color: #00727a; }
   .balao.escolhido span { outline: 3px solid #1d2733; }
   button.principal { background: var(--cor); color: #fff; border-color: var(--cor); }
   button:disabled { opacity: .5; }
@@ -56,7 +70,8 @@
   input { width: 100%; font: inherit; font-size: 22px; padding: 11px; border: 1px solid #9aa7b2; border-radius: 8px; }
   #entrada button { margin-top: 12px; }
   #trocar { margin-bottom: 8px; font-size: 20px; font-weight: bold; }
-  #trocar[hidden] { display: none; }
+  #campanha { margin-bottom: 8px; }
+  #trocar[hidden], #campanha[hidden] { display: none; }
   #sair { width: auto; padding: 4px 12px; margin-left: 8px; font-size: 14px; }
   #aviso { padding: 8px 4px; }
   .erro { color: #b3261e; font-weight: bold; }
@@ -66,6 +81,7 @@
 <header>
   <h1>Registro de visitas</h1>
   <select id="trocar" aria-label="Trocar de bairro" hidden></select>
+  <select id="campanha" aria-label="Visitas normais ou campanha" hidden></select>
   <div id="quem" hidden><span id="nome"></span> <button type="button" id="sair">Sair</button></div>
   <button type="button" id="verMapa" hidden>Ver no mapa</button>
   <a id="mymaps" target="_blank" rel="noopener" hidden>Google My Maps</a>
@@ -77,12 +93,7 @@
     <input id="codigo" inputmode="numeric" autocomplete="off" maxlength="4" required>
     <button class="principal" type="submit">Entrar</button>
   </form>
-  <ul id="legenda" aria-label="Significado das cores" hidden>
-    <li>Ninguém em casa</li>
-    <li class="feito">Visitado</li>
-    <li class="fora">Mudou-se</li>
-    <li class="evitar">Não visitar</li>
-  </ul>
+  <ul id="legenda" aria-label="Significado das cores" hidden></ul>
   <div id="mapa" hidden></div>
   <div id="lista"></div>
 </main>
@@ -101,8 +112,8 @@ const google = { script: {} };
       const r = await fetch(SERVIDOR, { method: 'POST', credentials: 'omit', body: JSON.stringify(corpo) });
       resposta = await r.json();
     } catch (e) {
-      const falha = new Error(corpo.acao === 'registrar'
-        ? 'Sem resposta. A visita pode ou não ter sido salva: atualize a página e confira antes de repetir.'
+      const falha = new Error(corpo.acao !== 'carregar'
+        ? 'Sem resposta. O registro pode ou não ter sido salvo: atualize a página e confira antes de repetir.'
         : 'Verifique a internet e tente de novo.');
       falha.semResposta = true;
       throw falha;
@@ -116,6 +127,9 @@ const google = { script: {} };
       withFailureHandler: function (f) { return chamada(ok, f); },
       carregar: function (chave, codigo) {
         pedir({ acao: 'carregar', chave: chave, codigo: codigo }).then(ok).catch(falha);
+      },
+      registrarCampanha: function (chave, codigo, campanha, id, resultado, anotacao) {
+        pedir({ acao: 'registrarCampanha', chave: chave, codigo: codigo, campanha: campanha, id: id, resultado: resultado, anotacao: anotacao }).then(ok).catch(falha);
       },
       registrar: function (chave, codigo, id, resultado, anotacao) {
         pedir({ acao: 'registrar', chave: chave, codigo: codigo, id: id, resultado: resultado, anotacao: anotacao }).then(ok).catch(falha);
@@ -135,6 +149,8 @@ const google = { script: {} };
   let mapa = null;
   let baloes = null;
   let escolhido = '';
+  let campanha = null;  // campanha aberta; null nas visitas normais
+  let filtro = null;    // situação escolhida na legenda da campanha
 
   function el(tag, classe, texto) {
     const e = document.createElement(tag);
@@ -150,6 +166,9 @@ const google = { script: {} };
 
   // Alguns celulares bloqueiam a memória do navegador; nesse caso o código é pedido de novo.
   function lembrar(valor) { try { localStorage.setItem('codigo', valor); } catch (e) {} }
+  // Atualizar a página continua na mesma campanha.
+  function lembrarCampanha(nome) { try { localStorage.setItem('campanha', nome); } catch (e) {} }
+  function campanhaLembrada() { try { return localStorage.getItem('campanha') || ''; } catch (e) { return ''; } }
   function lembrado() { try { return localStorage.getItem('codigo') || ''; } catch (e) { return ''; } }
 
   function opcoes(select, valores) {
@@ -163,10 +182,66 @@ const google = { script: {} };
     return e.encontradoNoMes ? 1 : 0;
   }
 
+  const NORMAIS = [['Ninguém em casa', ''], ['Visitado', 'feito'], ['Mudou-se', 'fora'], ['Não visitar', 'evitar']];
+
+  // Situações possíveis, na ordem da lista: [texto, classe de cor].
+  function situacoes() {
+    if (!campanha) return NORMAIS;
+    const cores = ['feito', 'correio', 'recusou', 'outra'];
+    return [['Falta visitar', '']]
+      .concat(campanha.opcoes.map(function (o, i) { return [o, cores[Math.min(i, 3)]]; }), NORMAIS.slice(2));
+  }
+
+  function registroDaCampanha(e) { return campanha && (e.campanhas || {})[campanha.nome]; }
+
+  // Posição do endereço em situacoes(). "Não visitar" vale também na campanha.
+  function situacao(e) {
+    const g = grupo(e);
+    if (!campanha) return g;
+    const n = campanha.opcoes.length;
+    if (g === 3) return n + 2;
+    const r = registroDaCampanha(e);
+    if (r) {
+      const i = campanha.opcoes.indexOf(r.resultado);
+      return (i < 0 ? n - 1 : i) + 1;  // opção que mudou de nome na planilha: o cartão mostra o texto gravado
+    }
+    return g === 2 ? n + 1 : 0;
+  }
+
+  // Na campanha, a legenda mostra as quantidades e filtra a lista e o mapa.
+  function desenharLegenda() {
+    const legenda = $('legenda');
+    legenda.textContent = '';
+    legenda.className = campanha ? 'filtros' : '';
+    situacoes().forEach(function (s, i) {
+      const item = el('li', s[1], campanha ? '' : s[0]);
+      if (campanha) {
+        const b = el('button');
+        b.type = 'button';
+        b.append(el('span', '', s[0]), el('b', '', String(dados.enderecos.filter(function (e) { return situacao(e) === i; }).length)));
+        b.setAttribute('aria-pressed', String(filtro === i));
+        b.onclick = function () {
+          if (!podeSair('Mudar a lista')) return;
+          filtro = filtro === i ? null : i;
+          escolhido = '';
+          desenhar();
+        };
+        item.appendChild(b);
+      }
+      legenda.appendChild(item);
+    });
+  }
+
+  function podeSair(acao) {
+    return !$('lista').querySelector('form') || confirm('Há um registro aberto que não foi salvo. ' + acao + ' mesmo assim?');
+  }
+
   function desenhar() {
     const lista = $('lista');
-    const visiveis = dados.enderecos.slice()
-      .sort(function (a, b) { return grupo(a) - grupo(b) || a.ordem - b.ordem; });
+    desenharLegenda();
+    const visiveis = dados.enderecos
+      .filter(function (e) { return !campanha || filtro === null || situacao(e) === filtro; })
+      .sort(function (a, b) { return situacao(a) - situacao(b) || (campanha ? 0 : a.ordem - b.ordem); });
     lista.textContent = '';
     if (!$('mapa').hidden) {
       desenharBaloes(visiveis);
@@ -178,7 +253,7 @@ const google = { script: {} };
       return;
     }
     visiveis.forEach(function (e) { lista.appendChild(cartao(e)); });
-    if (!lista.children.length) lista.appendChild(el('p', '', 'Nenhum endereço cadastrado aqui.'));
+    if (!lista.children.length) lista.appendChild(el('p', '', dados.enderecos.length ? 'Nenhum endereço nesta situação.' : 'Nenhum endereço cadastrado aqui.'));
   }
 
   // Um balão por posição: apartamentos do mesmo prédio ficam juntos, na cor do mais pendente.
@@ -191,7 +266,8 @@ const google = { script: {} };
       const numeros = casas.map(function (e) { return e.numeroMapa; })
         .filter(function (n, i, todos) { return n && todos.indexOf(n) === i; });
       const texto = (numeros[0] || '•') + (numeros.length > 1 ? '+' : '');
-      const cor = ['', ' feito', ' fora', ' evitar'][Math.min.apply(null, casas.map(grupo))];
+      const classe = situacoes()[Math.min.apply(null, casas.map(situacao))][1];
+      const cor = classe && ' ' + classe;
       const icone = L.divIcon({
         className: 'balao' + cor + (posicao === escolhido ? ' escolhido' : ''),
         html: el('span', '', texto), iconSize: [32, 38], iconAnchor: [16, 38],
@@ -266,10 +342,10 @@ const google = { script: {} };
     escolhido = '';
   }
 
-  function ultimaVisita(e) {
+  function ultimaVisita(e, titulo) {
     const [data, hora] = e.quando.split(' ');
     const v = el('div', 'visita');
-    v.appendChild(el('div', 'titulo', 'ÚLTIMA VISITA'));
+    v.appendChild(el('div', 'titulo', titulo));
     [['Data', data], ['Hora', hora], ['Publicador', e.publicador], ['Resultado', e.resultado]].forEach(function (par) {
       if (!par[1]) return;
       const linha = el('div', 'linha');
@@ -280,9 +356,10 @@ const google = { script: {} };
   }
 
   function cartao(e) {
-    const g = grupo(e);
-    const c = el('section', 'cartao' + ['', ' feito', ' fora', ' evitar'][g]);
-    c.appendChild(el('div', 'estado', ['Ninguém em casa', 'Visitado', 'Mudou-se', 'NÃO VISITAR'][g]));
+    const s = situacoes()[situacao(e)];
+    const r = registroDaCampanha(e);
+    const c = el('section', 'cartao ' + s[1]);
+    c.appendChild(el('div', 'estado', grupo(e) === 3 ? 'NÃO VISITAR' : r ? r.resultado : s[0]));
     const kanji = el('div', e.romaji ? 'kanji' : 'endereco', e.endereco);
     kanji.lang = 'ja';
     if (e.romaji) c.appendChild(el('div', 'endereco', e.romaji));
@@ -291,7 +368,11 @@ const google = { script: {} };
     if (e.romaji) c.appendChild(kanji);
     c.appendChild(el('div', '', [e.nome, e.bairro, e.numeroMapa && 'ponto ' + e.numeroMapa + ' no mapa'].filter(Boolean).join(' · ')));
     if (e.observacao) c.appendChild(el('div', 'nota', 'Observação: ' + e.observacao));
-    c.appendChild(e.quando ? ultimaVisita(e) : el('div', 'ultima', 'Nenhuma visita registrada'));
+    if (r) {
+      c.appendChild(ultimaVisita(r, 'CAMPANHA'));
+      if (r.anotacao) c.appendChild(el('div', 'nota', 'Observações da campanha: ' + r.anotacao));
+    }
+    if (!campanha) c.appendChild(e.quando ? ultimaVisita(e, 'ÚLTIMA VISITA') : el('div', 'ultima', 'Nenhuma visita registrada'));
     if (e.anotacao) c.appendChild(el('div', 'nota', 'Observações adicionais: ' + e.anotacao));
 
     const acoes = el('div', 'acoes');
@@ -299,7 +380,7 @@ const google = { script: {} };
     mapa.href = e.link || 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(e.endereco);
     mapa.target = '_blank';
     mapa.rel = 'noopener';
-    const abrir = el('button', 'principal', 'Registrar visita');
+    const abrir = el('button', 'principal', campanha ? 'Registrar campanha' : 'Registrar visita');
     abrir.type = 'button';
     acoes.append(mapa, abrir);
     c.appendChild(acoes);
@@ -314,12 +395,12 @@ const google = { script: {} };
     resultado.required = true;
     const vazio = el('option', '', 'Escolha...'); vazio.value = '';
     resultado.appendChild(vazio);
-    opcoes(resultado, dados.resultados);
+    opcoes(resultado, campanha ? campanha.opcoes : dados.resultados);
     rotuloResultado.appendChild(resultado);
 
-    const rotuloNota = el('label', '', 'Observações adicionais');
+    const rotuloNota = el('label', '', campanha ? 'Observações da campanha' : 'Observações adicionais');
     const nota = el('textarea');
-    nota.rows = 3; nota.maxLength = 500; nota.value = e.anotacao;
+    nota.rows = 3; nota.maxLength = 500; nota.value = campanha ? (registroDaCampanha(e) || {}).anotacao || '' : e.anotacao;
     nota.placeholder = 'Ex.: melhor à tarde';
     rotuloNota.appendChild(nota);
     const dica = el('div', 'nota', 'Escreva abaixo: já tem novo morador? Que língua fala? Ou está vazio?');
@@ -340,18 +421,24 @@ const google = { script: {} };
       salvar.disabled = cancelar.disabled = true;
       salvar.textContent = 'Salvando...';
       erro.textContent = '';
-      google.script.run
+      const servidor = google.script.run
         .withSuccessHandler(function (novo) {
-          dados.enderecos = dados.enderecos.map(function (x) { return x.id === novo.id ? novo : x; });
+          if (novo.registro) {
+            e.campanhas = Object.assign({}, e.campanhas);
+            e.campanhas[novo.campanha] = novo.registro;
+          } else {
+            Object.assign(e, novo);
+          }
           desenhar();
-          avisar('Visita registrada: ' + (novo.romaji || novo.endereco) + (novo.apartamento ? ' Nº ' + novo.apartamento : ''));
+          avisar('Registrado: ' + (e.romaji || e.endereco) + (e.apartamento ? ' Nº ' + e.apartamento : ''));
         })
         .withFailureHandler(function (falha) {
           salvar.disabled = cancelar.disabled = false;
           salvar.textContent = 'Salvar';
           erro.textContent = (falha.semResposta ? '' : 'Não foi salvo. ') + falha.message;
-        })
-        .registrar(chave, codigo, e.id, resultado.value, nota.value);
+        });
+      if (campanha) servidor.registrarCampanha(chave, codigo, campanha.nome, e.id, resultado.value, nota.value);
+      else servidor.registrar(chave, codigo, e.id, resultado.value, nota.value);
     };
     return f;
   }
@@ -362,11 +449,20 @@ const google = { script: {} };
     desenhar();
   };
   $('trocar').onchange = function () {
-    if ($('lista').querySelector('form') && !confirm('Há uma visita aberta que não foi salva. Trocar de bairro mesmo assim?')) {
+    if (!podeSair('Trocar de bairro')) {
       $('trocar').value = chave;
       return;
     }
     entrar(codigo, $('trocar').value);
+  };
+  $('campanha').onchange = function () {
+    if (!podeSair('Trocar')) {
+      $('campanha').value = campanha ? campanha.nome : '';
+      return;
+    }
+    lembrarCampanha($('campanha').value);
+    avisar('');
+    mostrar();
   };
   $('sair').onclick = function () { lembrar(''); pedirCodigo(''); };
   $('entrada').onsubmit = function (evento) { evento.preventDefault(); entrar($('codigo').value.trim()); };
@@ -376,7 +472,7 @@ const google = { script: {} };
     codigo = '';
     $('lista').textContent = '';
     document.querySelector('h1').hidden = false;
-    $('trocar').hidden = $('quem').hidden = $('mymaps').hidden = $('verMapa').hidden = $('legenda').hidden = true;
+    $('campanha').hidden = $('trocar').hidden = $('quem').hidden = $('mymaps').hidden = $('verMapa').hidden = $('legenda').hidden = true;
     fecharMapa();
     $('codigo').value = '';
     $('entrada').hidden = false;
@@ -392,6 +488,15 @@ const google = { script: {} };
     $('trocar').value = chave;
     $('trocar').hidden = regioes.length < 2;
     document.querySelector('h1').hidden = !$('trocar').hidden;  // o menu já mostra o nome do bairro
+    const campanhas = dados.campanhas || [];
+    campanha = campanhas.find(function (c) { return c.nome === campanhaLembrada(); }) || null;
+    filtro = null;
+    $('campanha').textContent = '';
+    const normal = el('option', '', 'Visitas normais'); normal.value = '';
+    $('campanha').appendChild(normal);
+    opcoes($('campanha'), campanhas.map(function (c) { return c.nome; }));
+    $('campanha').value = campanha ? campanha.nome : '';
+    $('campanha').hidden = !campanhas.length;
     $('nome').textContent = dados.publicador;
     pintar(dados.cor);
     $('quem').hidden = $('legenda').hidden = false;
@@ -402,7 +507,7 @@ const google = { script: {} };
     desenhar();
   }
 
-  function ocupar(sim) { $('trocar').disabled = $('sair').disabled = $('verMapa').disabled = sim; }
+  function ocupar(sim) { $('trocar').disabled = $('campanha').disabled = $('sair').disabled = $('verMapa').disabled = sim; }
 
   // Com "destino", troca de bairro; se falhar, continua no bairro que estava aberto.
   function entrar(tentativa, destino) {
